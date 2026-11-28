@@ -926,11 +926,112 @@ function canecaOcupada(b) {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", arrancar); else arrancar();
   global.IRMMover = { activar: activar, version: "2" };
 })(window);
+
+(function () {
+  if (window.IRMLatido) return;
+  // Horas EFECTIVAS: cuenta un segundo solo si la pestaña está a la vista y la persona tocó la herramienta en los últimos 60 s.
+  // Cuenta COMPARTIDA (varias personas con el mismo correo): al abrir pregunta quién está trabajando y lo manda con cada latido.
+  var CADA_MS = 5 * 60 * 1000, TOQUE_MS = 60 * 1000;
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function esc(x) { return String(x == null ? "" : x).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function preguntarQuien(correo, personas, cb) {
+    var hoy = new Date().toISOString().slice(0, 10), k = "irm.latido.quien." + correo, guardado = null;
+    try { guardado = JSON.parse(lsGet(k) || "null"); } catch (e) { guardado = null; }
+    if (guardado && guardado.dia === hoy && guardado.quien) { cb(guardado.quien); return; }
+    var dlg = document.createElement("dialog"); dlg.setAttribute("aria-labelledby", "irm-latido-t");
+    dlg.style.cssText = "max-width:440px;border:1px solid #B7C6CE;border-radius:12px;padding:18px 20px;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:1.5";
+    dlg.innerHTML = '<h3 id="irm-latido-t" style="font:700 15px Poppins,Inter,sans-serif;margin:0 0 6px">¿Quién está trabajando con ' + esc(correo) + '?</h3><p style="margin:0 0 10px;color:#555">Esta cuenta la usan varias personas. Elegí tu nombre: así las horas quedan a tu nombre y no al de la cuenta. Se pregunta una vez al día en este computador.</p><div id="irm-latido-ops" style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px"></div><form method="dialog" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="irm-latido-otro" type="text" placeholder="Otra persona (nombre y apellido)" style="flex:1 1 200px;font-size:16px;padding:8px 10px;border:1px solid #B7C6CE;border-radius:7px"><button type="button" id="irm-latido-ok" style="background:#00B9CE;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:600;cursor:pointer">Soy esa persona</button></form>';
+    document.body.appendChild(dlg);
+    var ops = dlg.querySelector("#irm-latido-ops");
+    (personas || []).forEach(function (p) { var b = document.createElement("button"); b.type = "button"; b.textContent = p; b.style.cssText = "border:1px solid #00B9CE;background:#fff;color:#0b0b0b;border-radius:999px;padding:7px 12px;cursor:pointer;font-size:14px"; b.addEventListener("click", function () { elegir(p); }); ops.appendChild(b); });
+    function elegir(q) { q = String(q || "").trim(); if (!q) return; lsSet(k, JSON.stringify({ quien: q, dia: hoy })); try { dlg.close(); } catch (e) {} dlg.remove(); cb(q); }
+    dlg.querySelector("#irm-latido-ok").addEventListener("click", function () { elegir(dlg.querySelector("#irm-latido-otro").value); });
+    dlg.addEventListener("cancel", function (ev) { ev.preventDefault(); });
+    try { dlg.showModal(); } catch (e) { cb(null); }
+  }
+  function motor(mandar, arte, o, preguntar) {
+    var ultimoToque = Date.now(), activos = 0, timer = null, tick = null, quien = o.quien || null;
+    function toque() { ultimoToque = Date.now(); }
+    ["pointerdown", "pointermove", "keydown", "wheel", "scroll", "touchstart", "input"].forEach(function (ev) { document.addEventListener(ev, toque, { passive: true, capture: true }); });
+    tick = setInterval(function () { if (document.visibilityState === "visible" && Date.now() - ultimoToque <= TOQUE_MS) activos += 1; }, 1000);
+    function latir(forzar) { if (!activos && !forzar) return; var s = activos; activos = 0; if (s > 0) mandar("latido", null, s, quien); }
+    function arrancar() {
+      mandar("abrir", (navigator.userAgent || "").slice(0, 120), null, quien);
+      timer = setInterval(function () { latir(false); }, CADA_MS);
+      document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") latir(false); else toque(); });
+      window.addEventListener("pagehide", function () { latir(false); });
+    }
+    preguntar(function (qn) { if (qn) quien = qn; arrancar(); });
+    return { accion: function (detalle) { toque(); mandar("accion", detalle, null, quien); }, parar: function () { if (timer) clearInterval(timer); if (tick) clearInterval(tick); latir(false); }, activos: function () { return activos; }, quien: function () { return quien; } };
+  }
+  window.IRMLatido = {
+    // Artefactos de claude.ai (Rómulo y Remo, Dédalo): sin sesión de Supabase; hablan por el conector con sql(texto) y saben quién mira por claude.ai (viewer).
+    conectarSQL: function (sqlFn, artefacto, viewer, opciones) {
+      /* TK-0413 · el NOMBRE no se escribe en la casilla del CORREO.
+         Hasta el 2026-11-02 acá decía `viewer.email || viewer.name`, y en
+         claude.ai `viewer.email` llega vacío salvo que el artefacto pida el
+         alcance de correo del visor. Medido ese día sobre acceso.uso: 1.021 de
+         1.385 filas (74 %) traían un nombre donde va un correo, y la misma
+         persona contaba como DOS —992 como «datos irm» y 366 como
+         «datos@irmaires.com»—. Ningún informe podía decir si las herramientas
+         se usan: el dato no fallaba, AFIRMABA algo falso.
+
+         Ahora la clave es el correo cuando lo hay. Cuando no, se guarda
+         `nombre:<lo que diga el visor>` — marcado, para que nadie lo lea como
+         una dirección y para que un informe lo separe de una sola mirada. No se
+         inventa un correo a partir de un nombre: una identidad adivinada es
+         peor que dos separadas.
+
+         Y el nombre viaja igual, pero por su propia puerta: `p_persona` de
+         control_ia.uso_latido_conector, que para eso existe. */
+      var o = opciones || {}, arte = String(artefacto || "").toLowerCase();
+      var vCorreo = String((viewer && viewer.email) || "").trim();
+      var vNombre = String((viewer && viewer.name) || "").trim();
+      var correo = vCorreo ? vCorreo : (vNombre ? "nombre:" + vNombre : "");
+      if (typeof sqlFn !== "function" || !arte || !correo) return null;
+      function q(v) { return v == null ? "null" : "'" + String(v).replace(/'/g, "''") + "'"; }
+      function mandar(tipo, detalle, segundos, quien) {
+        try { var p = sqlFn("select control_ia.uso_latido_conector(" + q(correo) + ", " + q(arte) + ", " + q(tipo) + ", " + (segundos == null ? "null" : Math.round(segundos)) + ", " + q(quien) + ", " + q(detalle) + ")"); if (p && p.then) p.then(function () {}, function () {}); } catch (e) {}
+      }
+      return motor(mandar, arte, o, function (cb) {
+        if (o.quien) { cb(o.quien); return; }
+        /* TK-0413 · sin correo, el nombre del visor es lo ÚNICO que identifica
+           a la persona: viaja como `persona` aunque la cuenta no sea
+           compartida, que es justo cuando más falta hace. */
+        if (!vCorreo && vNombre) { cb(vNombre); return; }
+        try { var p = sqlFn("select core.cuenta_personas_de(" + q(correo) + ", 'claude') as r"); if (p && p.then) p.then(function (rows) { var d = null; try { d = Array.isArray(rows) ? (rows[0] && (rows[0].r || rows[0])) : rows; if (typeof d === "string") d = JSON.parse(d); } catch (e) { d = null; } if (d && d.compartida) preguntarQuien(correo, d.personas || [], cb); else cb(null); }, function () { cb(null); }); else cb(null); } catch (e) { cb(null); }
+      });
+    },
+    conectar: function (sb, artefacto, opciones) {
+      var o = opciones || {}, ultimoToque = Date.now(), activos = 0, timer = null, tick = null, arte = String(artefacto || "").toLowerCase(), quien = o.quien || null;
+      if (!sb || !arte) return;
+      function mandar(tipo, detalle, segundos) {
+        try { var q = sb.schema("core").rpc("uso_latido", { p_artefacto: arte, p_tipo: tipo, p_detalle: detalle || null, p_huella: o.huella || null, p_segundos: segundos == null ? null : Math.round(segundos), p_persona: quien }); if (q && q.then) q.then(function () {}, function () {}); } catch (e) {}
+      }
+      function toque() { ultimoToque = Date.now(); }
+      ["pointerdown", "pointermove", "keydown", "wheel", "scroll", "touchstart", "input"].forEach(function (ev) { document.addEventListener(ev, toque, { passive: true, capture: true }); });
+      tick = setInterval(function () { if (document.visibilityState === "visible" && Date.now() - ultimoToque <= TOQUE_MS) activos += 1; }, 1000);
+      function latir(forzar) { if (!activos && !forzar) return; var s = activos; activos = 0; if (s > 0) mandar("latido", null, s); }
+      function arrancar() {
+        mandar("abrir", (navigator.userAgent || "").slice(0, 120), null);
+        timer = setInterval(function () { latir(false); }, CADA_MS);
+        document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") latir(false); else toque(); });
+        window.addEventListener("pagehide", function () { latir(false); });
+      }
+      try {
+        var q0 = sb.schema("core").rpc("cuenta_personas", {});
+        if (q0 && q0.then) q0.then(function (r) { var d = r && r.data; if (d && d.compartida && !quien) preguntarQuien(d.correo, d.personas || [], function (qn) { quien = qn; arrancar(); }); else arrancar(); }, function () { arrancar(); }); else arrancar();
+      } catch (e) { arrancar(); }
+      return { accion: function (detalle) { toque(); mandar("accion", detalle, null); }, parar: function () { if (timer) clearInterval(timer); if (tick) clearInterval(tick); latir(false); }, activos: function () { return activos; }, quien: function () { return quien; } };
+    }
+  };
+})();
 { const x = document.getElementById("sin-js"); if (x) x.remove(); }   // el programa corre: el aviso de «no arrancó» sobra
 const URL_SB = "https://oixizeqfuxsbjqcvzpbe.supabase.co", LLAVE = "sb_publishable_Yfu9GwQGe9w5NsGVmC3BvQ_Gj7k4DGi";
 // Huella del propio archivo (sha256, 12 caracteres), la escribe construir_app.py. Gutenberg publica el archivo en
 // SharePoint y anota la versión vigente; si esta copia no coincide, la app avisa «apretá F5» (migración 12).
-const VERSION_APP = "5840c4487ea9";
+const VERSION_APP = "ad7074450b02";
 const FECHA_APP = "2026-11-28";   // fecha de edición (la del encabezado)
 const DICC = {"nit": ["nit", "identificacion", "identificación", "numero de identificacion", "n° identificación", "documento", "cedula", "cédula", "id tercero", "nit tercero"], "tercero": ["tercero", "nombre", "razon social", "razón social", "proveedor", "cliente", "beneficiario", "nombre tercero"], "fecha": ["fecha", "fecha documento", "fecha factura", "fecha de emision", "fecha de emisión", "date"], "numero_documento": ["numero", "número", "no", "n°", "factura", "numero factura", "número de factura", "documento", "comprobante", "consecutivo"], "concepto": ["concepto", "descripcion", "descripción", "detalle", "observacion", "observación", "item", "ítem", "producto", "servicio"], "centro_costo": ["centro de costo", "centro de costos", "cc", "obra", "proyecto", "centro costo", "ccosto"], "cuenta": ["cuenta", "cuenta contable", "codigo cuenta", "código cuenta", "puc"], "valor": ["valor", "total", "valor total", "importe", "monto", "subtotal", "base", "neto"], "iva": ["iva", "impuesto", "valor iva", "iva 19"], "retencion": ["retencion", "retención", "retefuente", "rte fte", "reteica", "rete ica"]}, COLSIN = {"Código cuenta contable": ["cuenta", "cuenta contable", "codigo cuenta", "código cuenta", "puc", "cuenta puc"], "Identificación tercero": ["nit", "nit tercero", "identificacion", "identificación", "cedula", "cédula", "numero de identificacion", "id tercero", "documento tercero", "nit proveedor"], "Descripción": ["descripcion", "descripción", "concepto", "detalle", "item", "ítem", "servicio", "producto", "descripcion gasto"], "Código centro/subcentro de costos": ["centro de costo", "centro de costos", "centro costo", "cc", "ccosto", "obra", "proyecto", "codigo centro de costo"], "Débito": ["valor", "total", "valor total", "importe", "monto", "neto", "valor pagado", "valor gasto", "debito", "débito"], "Crédito": ["credito", "crédito", "abono"], "Observaciones": ["observacion", "observación", "observaciones", "nota", "notas", "comentario"], "Base gravable libro compras/ventas": ["base gravable", "base iva", "subtotal"]}, COLCONC = {"Código cuenta contable": "cuenta", "Identificación tercero": "nit", "Descripción": "concepto", "Código centro/subcentro de costos": "centro_costo", "Débito": "valor"};   // de memoria_semantica/mapeo_campos.json (fuente única, versionada)
 /* ── El reloj de las consultas (TK-0311, 2026-10-21) ──────────────────────────
@@ -1430,6 +1531,7 @@ async function arranque() {
   if (!SESION) return mostrarActivar();
   if (EN_HESTIA && !(await gayoAlDia())) return;   // TK-0620: sin las reglas de uso aceptadas, la carga no se abre
   $("#activar").style.display = "none"; $("#activar-web").style.display = "none"; $("#gayo-web").style.display = "none"; $("#app").style.display = "";
+  if (window.IRMLatido) IRMLatido.conectar(sb, "cargador_siigo");   // TK-0267: horas efectivas por persona (Pacioli)
   await cargarEstado();
   sondearEquipo().catch(() => {});
 }
