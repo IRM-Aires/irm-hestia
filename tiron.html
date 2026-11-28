@@ -352,6 +352,7 @@ main table th { background:var(--superficie); color:var(--tinta-2); font:600 12p
 .herr { list-style:none; margin:0; padding:0; } .herr li { display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--cuadricula); font-size:14px; } .herr li:last-child { border-bottom:0; }
 .herr .marca { flex:0 0 22px; height:22px; border-radius:50%; display:grid; place-items:center; font-size:12px; font-weight:700; color:#fff; background:var(--c); }
 .pie-tabla { font-size:12px; color:var(--tinta-apagada); margin:8px 2px 0; }
+.paginas { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:10px; margin:10px 2px 0; font-size:13px; color:var(--tinta-apagada); }
 
 /* barra flotante de la selección */
 .barra-flotante { position:fixed; left:50%; bottom: var(--irm-franja-abajo, 76px); transform:translate(-50%, calc(100% + 60px)); visibility:hidden; z-index:55; display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 12px 10px 18px; border-radius:18px; background:var(--tinta); color:var(--plano); box-shadow:0 18px 44px rgba(0,0,0,.3); transition:transform .22s ease; max-width:calc(100vw - 32px); }
@@ -758,7 +759,7 @@ th.irm-caneca-col, td.irm-caneca-col { width: 38px; text-align: center; padding-
 <footer class="irm-pie">
   <div class="irm-contacto"><span><b>C.</b> 318 3591189</span><span><b>D.</b> Cra. 36 #10B-39 el poblado, Medellín, Ant.</span><span>www.irmaires.com</span></div>
   <span>Confidencial — uso interno IRM Aires</span>
-  <span class="irm-paginacion">2026-11-26</span>
+  <span class="irm-paginacion">2026-11-28</span>
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -929,8 +930,8 @@ function canecaOcupada(b) {
 const URL_SB = "https://oixizeqfuxsbjqcvzpbe.supabase.co", LLAVE = "sb_publishable_Yfu9GwQGe9w5NsGVmC3BvQ_Gj7k4DGi";
 // Huella del propio archivo (sha256, 12 caracteres), la escribe construir_app.py. Gutenberg publica el archivo en
 // SharePoint y anota la versión vigente; si esta copia no coincide, la app avisa «apretá F5» (migración 12).
-const VERSION_APP = "b0f8285062c8";
-const FECHA_APP = "2026-11-26";   // fecha de edición (la del encabezado)
+const VERSION_APP = "5840c4487ea9";
+const FECHA_APP = "2026-11-28";   // fecha de edición (la del encabezado)
 const DICC = {"nit": ["nit", "identificacion", "identificación", "numero de identificacion", "n° identificación", "documento", "cedula", "cédula", "id tercero", "nit tercero"], "tercero": ["tercero", "nombre", "razon social", "razón social", "proveedor", "cliente", "beneficiario", "nombre tercero"], "fecha": ["fecha", "fecha documento", "fecha factura", "fecha de emision", "fecha de emisión", "date"], "numero_documento": ["numero", "número", "no", "n°", "factura", "numero factura", "número de factura", "documento", "comprobante", "consecutivo"], "concepto": ["concepto", "descripcion", "descripción", "detalle", "observacion", "observación", "item", "ítem", "producto", "servicio"], "centro_costo": ["centro de costo", "centro de costos", "cc", "obra", "proyecto", "centro costo", "ccosto"], "cuenta": ["cuenta", "cuenta contable", "codigo cuenta", "código cuenta", "puc"], "valor": ["valor", "total", "valor total", "importe", "monto", "subtotal", "base", "neto"], "iva": ["iva", "impuesto", "valor iva", "iva 19"], "retencion": ["retencion", "retención", "retefuente", "rte fte", "reteica", "rete ica"]}, COLSIN = {"Código cuenta contable": ["cuenta", "cuenta contable", "codigo cuenta", "código cuenta", "puc", "cuenta puc"], "Identificación tercero": ["nit", "nit tercero", "identificacion", "identificación", "cedula", "cédula", "numero de identificacion", "id tercero", "documento tercero", "nit proveedor"], "Descripción": ["descripcion", "descripción", "concepto", "detalle", "item", "ítem", "servicio", "producto", "descripcion gasto"], "Código centro/subcentro de costos": ["centro de costo", "centro de costos", "centro costo", "cc", "ccosto", "obra", "proyecto", "codigo centro de costo"], "Débito": ["valor", "total", "valor total", "importe", "monto", "neto", "valor pagado", "valor gasto", "debito", "débito"], "Crédito": ["credito", "crédito", "abono"], "Observaciones": ["observacion", "observación", "observaciones", "nota", "notas", "comentario"], "Base gravable libro compras/ventas": ["base gravable", "base iva", "subtotal"]}, COLCONC = {"Código cuenta contable": "cuenta", "Identificación tercero": "nit", "Descripción": "concepto", "Código centro/subcentro de costos": "centro_costo", "Débito": "valor"};   // de memoria_semantica/mapeo_campos.json (fuente única, versionada)
 /* ── El reloj de las consultas (TK-0311, 2026-10-21) ──────────────────────────
    Hallazgo del banco de artefactos, no de una persona: con la base CAÍDA Tirón
@@ -1156,6 +1157,7 @@ async function rpc(fn, args={}) {
   } finally { listo(); }
 }
 let EST = null, CC = [], DOCS = [], SESION = null, PLANT_ARCH = {}, DOC_BYTES = {}, PRIMERA = true, SEL = new Set();
+const POR_PAG = 100; let PAG = 0, PAG_CLAVE = "";   // páginas de la tabla (TK-0643)
 let VISTA = "carga", FILTRO = "", TODAS_COLS = false, SILENCIO = false, ERRF = new Map(), CCMAP = new Map();
 let SONDEO = null, APRENDIDOS = null, AUTO_EN_CURSO = false, AUTO_VISTOS = new Set(), PERFIL = null;
 
@@ -1863,6 +1865,7 @@ function pintarTabla() {
   if (!cs.length) { $("#c-tabla").innerHTML = ""; return; }
   const cont = $("#c-tabla .scroll-x"), scroll = cont ? cont.scrollLeft : 0;
   const vis = columnasVisibles(), ob = new Set(obligatorias()), cc = colCC(), gestor = esGestor(), filas = filasVisibles();
+  const { ini, fin, total: nPags } = paginaDe(filas), pagina = filas.slice(ini, fin);
   const faltK = new Set(faltantesLocal().map(x => x.fila_id + "|" + x.columna));
   $("#c-columnas").textContent = TODAS_COLS ? `Ver solo las columnas en uso (${columnasVisiblesEnUso()})` : `Ver las ${cs.length} columnas de la plantilla`;
   const th = c => { const fm = formato(c), nota = notaDe(c); return `<th class="${ob.has(c) ? "ob" : ""}"${nota ? ` title="${e(c + ": " + nota)}"` : ""}>${e(c)}</th>`; };
@@ -1876,16 +1879,39 @@ function pintarTabla() {
   const vacioTxt = !EST.filas.length ? "Todavía no hay renglones: salen de los documentos del paso 1, o agregá uno a mano desde ⋯." : FILTRO ? "Nada pendiente en este filtro. ✓" : "Ningún renglón coincide con la búsqueda.";
   $("#c-tabla").innerHTML = !filas.length ? `<div class="tarjeta dim" style="text-align:center;padding:30px">${vacioTxt}</div>` :
     `<div class="scroll-x"><table class="tabla-carga"><thead><tr>${gestor ? `<th><input type="checkbox" id="sel-todos" title="Seleccionar los que se ven"></th>` : ""}<th>#</th>${vis.map(th).join("")}<th>Origen</th><th></th><th class="irm-caneca-col"><span class="irm-oculto">Eliminar</span></th></tr></thead><tbody>${
-    cuerpoTabla(filas, vis, celda, gestor)
-    }</tbody></table></div><p class="pie-tabla">${filas.length === EST.filas.length ? plural(filas.length, "renglón", "renglones") : `${filas.length} de ${EST.filas.length} renglones`} · ${vis.length} de ${cs.length} columnas · <span style="color:#d03b3b">*</span> obligatoria · pasá el mouse por el nombre de una columna para ver cómo la pide Siigo</p>`;
+    cuerpoTabla(pagina, vis, celda, gestor)
+    }</tbody></table></div>${barraPaginas(ini, fin, filas.length, nPags)}<p class="pie-tabla">${filas.length === EST.filas.length ? plural(filas.length, "renglón", "renglones") : `${filas.length} de ${EST.filas.length} renglones`} · ${vis.length} de ${cs.length} columnas · <span style="color:#d03b3b">*</span> obligatoria · pasá el mouse por el nombre de una columna para ver cómo la pide Siigo</p>`;
   const nc = $("#c-tabla .scroll-x"); if (nc) nc.scrollLeft = scroll;
   $("#c-tabla").querySelectorAll("button[data-cc]").forEach(b => b.onclick = () => asignarCCFila(Number(b.dataset.cc), b));
   $("#c-tabla").querySelectorAll("input[data-id]").forEach(i => i.onchange = () => guardarCelda(i));
   $("#c-tabla").querySelectorAll("button[data-div]").forEach(b => b.onclick = () => abrirDividir(Number(b.dataset.div)));
   $("#c-tabla").querySelectorAll("button[data-rep]").forEach(b => b.onclick = () => abrirRepartir(Number(b.dataset.rep)));
   $("#c-tabla").querySelectorAll("input[data-sel]").forEach(ch => ch.onchange = () => { const id = Number(ch.dataset.sel); ch.checked ? SEL.add(id) : SEL.delete(id); ch.closest("tr").classList.toggle("sel", ch.checked); pintarBarra(); });
-  const st = $("#sel-todos"); if (st) { st.checked = filas.length && filas.every(f => SEL.has(f.id)); st.onchange = () => { filas.forEach(f => st.checked ? SEL.add(f.id) : SEL.delete(f.id)); pintarTabla(); }; }
+  const st = $("#sel-todos"); if (st) { st.checked = pagina.length && pagina.every(f => SEL.has(f.id)); st.onchange = () => { pagina.forEach(f => st.checked ? SEL.add(f.id) : SEL.delete(f.id)); pintarTabla(); }; }
+  $("#c-tabla").querySelectorAll("button[data-pag]").forEach(b => b.onclick = () => { PAG += Number(b.dataset.pag); pintarTabla(); $("#c-tabla").scrollIntoView({ block: "start", behavior: "smooth" }); });
   pintarBarra();
+}
+// Páginas de la tabla (TK-0643): con 2.000 renglones × 27 columnas la tabla eran 54.000 campos
+// dibujados de una vez y el navegador se trababa. Se dibujan de a POR_PAG renglones, como las
+// hojas de un cuaderno. Las partes de un registro con varios centros de costo nunca se parten
+// entre dos páginas (el original y sus partes se leen juntos). Cambiar el filtro, el documento o
+// la búsqueda vuelve a la primera página.
+function paginaDe(filas) {
+  const clave = FILTRO + "|" + $("#c-doc").value + "|" + $("#c-buscar").value;
+  if (clave !== PAG_CLAVE) { PAG_CLAVE = clave; PAG = 0; }
+  const cortes = [];
+  for (let i = 0; i < filas.length; ) {
+    let j = Math.min(i + POR_PAG, filas.length);
+    while (j < filas.length && filas[j].parte && filas[j - 1].parte && filas[j].fila_padre === filas[j - 1].fila_padre) j++;
+    cortes.push([i, j]); i = j;
+  }
+  if (!cortes.length) return { ini: 0, fin: 0, total: 0 };
+  PAG = Math.max(0, Math.min(PAG, cortes.length - 1));
+  return { ini: cortes[PAG][0], fin: cortes[PAG][1], total: cortes.length };
+}
+function barraPaginas(ini, fin, n, total) {
+  if (total <= 1) return "";
+  return `<div class="paginas" role="navigation" aria-label="Páginas de renglones"><button class="btn chico sec" data-pag="-1"${PAG === 0 ? " disabled" : ""}>‹ Ver los anteriores</button><span>Renglones <b>${ini + 1}–${fin}</b> de ${n} · página ${PAG + 1} de ${total}</span><button class="btn chico sec" data-pag="1"${PAG >= total - 1 ? " disabled" : ""}>Ver los siguientes ›</button></div>`;
 }
 // Cebra en los renglones normales; antes de las partes de un registro con varios centros de costo va su ORIGINAL
 // (mientras no se borre) o, si ya se borró y la suma dejó de coincidir, una línea que lo avisa.
@@ -2019,10 +2045,12 @@ function campoConNota(c, id, valor) {
   const fm = formato(c), nota = notaDe(c);
   return `<label class="f">${e(c)}<input id="${id}" value="${e(valor ?? "")}"${attrsFormato(fm)}>${nota ? `<small>${e(nota)}</small>` : ""}</label>`;
 }
-async function asignarVarias(ids, pares) {   // devuelve cada valor como quedó guardado (en formato Siigo)
-  const hechos = [];
-  for (const [c, v] of pares) { const r = await rpc("siigo_asignar_columna", { p_fila_ids: ids, p_columna: c, p_valor: v }); hechos.push([c, r.valor ?? v]); }
-  return hechos;
+// Devuelve cada valor como quedó guardado (en formato Siigo). UNA sola llamada y una sola
+// transacción (TK-0643): o quedan todas las columnas del comprobante, o no queda ninguna.
+async function asignarVarias(ids, pares) {
+  const r = await rpc("siigo_asignar_columnas", { p_fila_ids: ids, p_pares: pares });
+  const hechos = (r && r.hechos) || [];
+  return pares.map(([c, v], i) => [c, (hechos[i] || {}).valor ?? v]);
 }
 function abrirComprobante(ids) {
   const q = cuadreCfg(), cs = cols();
@@ -3572,7 +3600,7 @@ body { padding-bottom: calc(var(--irm-franja-abajo, 68px) + 14px); }
     _proveedor: null };
 })(window);
 </script>
-<script>(function(){var go=function(){IRMReporte.iniciar({"artefacto": "cargador_siigo", "nombre": "Tirón", "version": "2026-11-26", "posicion": "derecha"});};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();})();</script>
+<script>(function(){var go=function(){IRMReporte.iniciar({"artefacto": "cargador_siigo", "nombre": "Tirón", "version": "2026-11-28", "posicion": "derecha"});};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();})();</script>
 <style>
 /* Botón «Volver a Hestia» — componente canónico IRM v2 (IMAGEN CORPORATIVA/memoria_procedimental/componente_volver.py) */
 /* La franja de abajo es de los dos botones del ecosistema («Volver» a la izquierda, «Reportar» a la
